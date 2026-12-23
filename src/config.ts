@@ -7,6 +7,12 @@ export class ConfigError extends Error {}
 export interface Env {
   SSO_BASIC_USER?: string;
   SSO_BASIC_PASSWORD?: string;
+  /**
+   * Optional second Basic password, accepted alongside SSO_BASIC_PASSWORD with the same username. Set it
+   * to the OLD password while rotating, so the caller can move to the new one without a cut-over; delete
+   * it once the logs stop showing `basic: 'previous'`. Unset or empty ⇒ only SSO_BASIC_PASSWORD works.
+   */
+  SSO_BASIC_PASSWORD_PREVIOUS?: string;
   NS_SERVER?: string;
   NS_OAUTH_SERVER?: string;
   NS_OAUTH_CLIENT_ID?: string;
@@ -189,6 +195,8 @@ export type WriteIdentity = { kind: 'api'; token: string } | { kind: 'admin'; us
 export interface Config {
   basicUser: string;
   basicPassword: string;
+  /** The rotation slot: a second accepted password, or undefined. See `Env.SSO_BASIC_PASSWORD_PREVIOUS`. */
+  basicPasswordPrevious?: string;
   nsServer: string;
   nsOauthServer: string;
   oauthClientId: string;
@@ -442,6 +450,7 @@ export function parseConfig(env: Env): Config {
   return {
     basicUser: req(env.SSO_BASIC_USER, 'SSO_BASIC_USER'),
     basicPassword: req(env.SSO_BASIC_PASSWORD, 'SSO_BASIC_PASSWORD'),
+    basicPasswordPrevious: env.SSO_BASIC_PASSWORD_PREVIOUS || undefined,
     nsServer,
     nsOauthServer: (env.NS_OAUTH_SERVER ?? '').trim() || nsServer,
     oauthClientId: req(env.NS_OAUTH_CLIENT_ID, 'NS_OAUTH_CLIENT_ID'),

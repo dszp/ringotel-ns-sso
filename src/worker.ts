@@ -15,14 +15,28 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function checkBasic(request: Request, user: string, pass: string): boolean {
+/**
+ * Which configured Basic password the request presented, or `null` if neither. Both slots are always
+ * compared (no short-circuit), so the response time does not reveal which one matched.
+ *
+ * `previous` exists for rotation without a cut-over: set SSO_BASIC_PASSWORD_PREVIOUS to the old password
+ * and SSO_BASIC_PASSWORD to the new one, give the new one to Ringotel, and both work until Ringotel has
+ * switched. Every authenticated request logs `basic: 'previous'` while the old one is still in use, so the
+ * log shows when it is safe to delete the previous slot.
+ */
+function checkBasic(request: Request, user: string, pass: string, previous?: string): 'current' | 'previous' | null {
   const h = request.headers.get('authorization') ?? '';
-  if (!h.startsWith('Basic ')) return false;
+  if (!h.startsWith('Basic ')) return null;
   let decoded = '';
-  try { decoded = atob(h.slice(6)); } catch { return false; }
+  try { decoded = atob(h.slice(6)); } catch { return null; }
   const i = decoded.indexOf(':');
-  if (i < 0) return false;
-  return safeEqual(decoded.slice(0, i), user) && safeEqual(decoded.slice(i + 1), pass);
+  if (i < 0) return null;
+  const userOk = safeEqual(decoded.slice(0, i), user);
+  const given = decoded.slice(i + 1);
+  const cur = safeEqual(given, pass);
+  const prev = previous ? safeEqual(given, previous) : false;
+  if (!userOk) return null;
+  return cur ? 'current' : prev ? 'previous' : null;
 }
 
 /**
@@ -66,7 +80,7 @@ export default {
       // secret, or on a non-POST, nothing from the request is recorded — the same refusal, less detail.
       let who: ReturnType<typeof attemptOf> = {};
       const bu = env.SSO_BASIC_USER ?? '', bp = env.SSO_BASIC_PASSWORD ?? '';
-      if (request.method === 'POST' && bu && bp && checkBasic(request, bu, bp)) {
+      if (request.method === 'POST' && bu && bp && checkBasic(request, bu, bp, env.SSO_BASIC_PASSWORD_PREVIOUS)) {
         try { who = attemptOf(await request.json()); } catch { /* unreadable body: nothing to attribute */ }
       }
       console.log(JSON.stringify({ outcome: 'deny', reason: 'misconfigured', error: String((e as Error).message), ...who }));
@@ -75,15 +89,21 @@ export default {
 
     if (!config.paths.includes(url.pathname) || request.method !== 'POST') return new Response('not found', { status: 404 });
 
-    if (!checkBasic(request, config.basicUser, config.basicPassword)) {
+    const basicSlot = checkBasic(request, config.basicUser, config.basicPassword, config.basicPasswordPrevious);
+    if (!basicSlot) {
       // Logged: without this, someone grinding the webhook's shared secret is invisible in observability.
       console.log(JSON.stringify({ outcome: 'deny', reason: 'bad-basic-auth' }));
       return new Response('unauthorized', { status: 401, headers: { 'www-authenticate': 'Basic' } });
     }
 
+    // Logged only when the OLD password authenticated, so a rotation can be watched without adding a
+    // field to every line: once no line carries it, Ringotel has switched and the previous slot can go.
+    const log = (line: object): void =>
+      console.log(JSON.stringify(basicSlot === 'previous' ? { ...line, basic: 'previous' } : line));
+
     let input: { username?: unknown; password?: unknown; domain?: unknown };
     try { input = (await request.json()) as typeof input; } catch {
-      console.log(JSON.stringify({ outcome: 'deny', reason: 'malformed-body' }));
+      log({ outcome: 'deny', reason: 'malformed-body' });
       return new Response('forbidden', { status: 403 });
     }
     // TEMPORARY diagnostic (SSO_DIAG_RAW). We only ever read `input.domain`, so if the vendor sends the
@@ -117,15 +137,15 @@ export default {
     // still comes from the NS self-record, never from this field. So: present-and-non-string → 403;
     // absent/null/empty → valid, and `undefined` is what's passed through to `authorize`.
     if (typeof input.username !== 'string' || typeof input.password !== 'string') {
-      console.log(JSON.stringify({ outcome: 'deny', reason: 'bad-body-fields', ...attemptOf(input) }));
+      log({ outcome: 'deny', reason: 'bad-body-fields', ...attemptOf(input) });
       return new Response('forbidden', { status: 403 });
     }
     if (input.domain != null && typeof input.domain !== 'string') {
-      console.log(JSON.stringify({ outcome: 'deny', reason: 'bad-body-fields', ...attemptOf(input) }));
+      log({ outcome: 'deny', reason: 'bad-body-fields', ...attemptOf(input) });
       return new Response('forbidden', { status: 403 });
     }
     if (!input.username.trim() || !input.password) {
-      console.log(JSON.stringify({ outcome: 'deny', reason: 'empty-credentials', ...attemptOf(input) }));
+      log({ outcome: 'deny', reason: 'empty-credentials', ...attemptOf(input) });
       return new Response('forbidden', { status: 403 });
     }
     // TRIMMED here, not just downstream: a whitespace-only value used to survive as truthy, which made
@@ -157,13 +177,13 @@ export default {
       try {
         const { success } = await env.SSO_RATE_LIMITER.limit({ key: rlKey });
         if (!success) {
-          console.log(JSON.stringify({ outcome: 'deny', reason: 'rate-limited', ...attemptOf(input) }));
+          log({ outcome: 'deny', reason: 'rate-limited', ...attemptOf(input) });
           return new Response('too many requests', { status: 429 });
         }
       } catch (e) {
         // NOT outcome:'allow' — no decision has been made yet; that mislabels rate-limiter faults as
         // successful logins in any `outcome` query.
-        console.log(JSON.stringify({ outcome: 'error', reason: 'rate-limiter-error', error: String((e as Error).message) }));
+        log({ outcome: 'error', reason: 'rate-limiter-error', error: String((e as Error).message) });
       }
     }
 
@@ -175,7 +195,7 @@ export default {
       const cache = typeof caches !== 'undefined' ? (caches as unknown as { default?: CacheLike }).default : undefined;
       const deps = buildDeps(config, fetch, { cache, waitUntil: (p) => ctx.waitUntil(p) });
       const result = await authorize({ username: input.username, password: input.password, domain }, deps);
-      console.log(JSON.stringify(result.log));
+      log(result.log);
       if (result.status !== 200) return new Response('forbidden', { status: 403 });
       // Housekeeping AFTER the response: adds no latency to the login and cannot change its outcome.
       // `runDeviceRepair` never throws, but the waitUntil is still guarded — an unhandled rejection here
@@ -184,9 +204,9 @@ export default {
         const task = result.repair;
         ctx.waitUntil(
           runDeviceRepair(task, deps)
-            .then((l) => console.log(JSON.stringify(l)))
+            .then((l) => log(l))
             .catch((e) =>
-              console.log(JSON.stringify({ housekeeping: 'device-check', result: 'error', error: String((e as Error).message) })),
+              log({ housekeeping: 'device-check', result: 'error', error: String((e as Error).message) }),
             ),
         );
       }
@@ -196,7 +216,7 @@ export default {
       // here today (credentials travel in requests, and success bodies are never stringified into
       // errors), but the content is vendor-controlled, so bound it and keep the error type.
       const err = e as Error;
-      console.log(JSON.stringify({ outcome: 'error', name: err?.name, error: String(err?.message ?? '').slice(0, 200) }));
+      log({ outcome: 'error', name: err?.name, error: String(err?.message ?? '').slice(0, 200) });
       return new Response('forbidden', { status: 403 }); // fail closed on any unexpected error
     }
   },

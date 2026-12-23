@@ -312,3 +312,51 @@ describe('rate-limit key is not caller-steerable', () => {
       .toBe(await keyFor({ username: '100@demo', password: 'x' }));
   });
 });
+
+describe('Basic password rotation (SSO_BASIC_PASSWORD_PREVIOUS)', () => {
+  // A body that is not JSON passes the Basic gate and is then refused as `malformed-body` (403) before
+  // any upstream call, so 401 vs 403 tells whether the credential was accepted.
+  const garbled = (auth: string) =>
+    new Request('https://w/authorize', { method: 'POST', headers: { authorization: auth }, body: 'not json' });
+  const as = (pass: string, user = 'ringotel') => 'Basic ' + btoa(`${user}:${pass}`);
+  const ROTATING: Env = { ...ENV, SSO_BASIC_PASSWORD: 'new', SSO_BASIC_PASSWORD_PREVIOUS: 'old' };
+
+  const logsOf = async (env: Env, auth: string) => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const res = await worker.fetch(garbled(auth), env, ctx);
+      return { status: res.status, lines: spy.mock.calls.map((c) => JSON.parse(String(c[0]))) };
+    } finally { spy.mockRestore(); }
+  };
+
+  it('accepts the current password and does not tag the log line', async () => {
+    const r = await logsOf(ROTATING, as('new'));
+    expect(r.status).toBe(403);
+    expect(r.lines).toEqual([{ outcome: 'deny', reason: 'malformed-body' }]);
+  });
+
+  it('accepts the previous password and tags the log line basic:previous', async () => {
+    const r = await logsOf(ROTATING, as('old'));
+    expect(r.status).toBe(403);
+    expect(r.lines).toEqual([{ outcome: 'deny', reason: 'malformed-body', basic: 'previous' }]);
+  });
+
+  it('rejects a password that is neither', async () => {
+    expect((await logsOf(ROTATING, as('other'))).status).toBe(401);
+  });
+
+  it('rejects the previous password under the wrong username', async () => {
+    expect((await logsOf(ROTATING, as('old', 'someone')).then((r) => r.status))).toBe(401);
+  });
+
+  it('without the previous slot, only the current password works', async () => {
+    const env: Env = { ...ENV, SSO_BASIC_PASSWORD: 'new' };
+    expect((await logsOf(env, as('old'))).status).toBe(401);
+    expect((await logsOf(env, as('new'))).status).toBe(403);
+  });
+
+  it('an empty previous slot accepts no empty password', async () => {
+    const env: Env = { ...ENV, SSO_BASIC_PASSWORD: 'new', SSO_BASIC_PASSWORD_PREVIOUS: '' };
+    expect((await logsOf(env, as(''))).status).toBe(401);
+  });
+});

@@ -151,6 +151,7 @@ fill in the minimal secret set; `wrangler dev` reads it automatically.
 |---|---|---|
 | `SSO_BASIC_USER` | **yes** | The Basic-auth username Ringotel (or a proxy in front of this Worker) must present on every request. |
 | `SSO_BASIC_PASSWORD` | **yes** | The Basic-auth password paired with `SSO_BASIC_USER`. |
+| `SSO_BASIC_PASSWORD_PREVIOUS` | no | A second accepted Basic password, for rotating without a cut-over. See [Rotating the Basic password](#rotating-the-basic-password). |
 | `NS_OAUTH_CLIENT_ID` | **yes** | NetSapiens OAuth **master key** client id. Always required — end-user login verification is an OAuth password-grant signed with this key. |
 | `NS_OAUTH_CLIENT_SECRET` | **yes** | NetSapiens OAuth master key client secret. |
 | `NS_ADMIN_USER` + `NS_ADMIN_PASS` | one of these two, or `NS_API_KEY` | **Write identity, option A** — a NetSapiens user (reseller/admin-capable) the Worker OAuths as (via the master key) to mint a token for device/user writes during heal/provision. |
@@ -426,6 +427,24 @@ the credential continuously and could race a re-registration. Rotation is also *
 — including on a NetSapiens release without the device update endpoint — provisioning still succeeds using
 the existing password, and the outcome is recorded as `sipRotated` / `sipRotateError` in the log line.
 
+### Rotating the Basic password
+
+The Worker accepts a second Basic password, `SSO_BASIC_PASSWORD_PREVIOUS`, with the same username, so you
+can change the password without breaking sign-ins while the caller updates its side.
+
+1. Copy the current password into the previous slot:
+   `read-secret SSO_BASIC_PASSWORD | wrangler secret put SSO_BASIC_PASSWORD_PREVIOUS`
+2. Generate a new password, store it in your secret manager, and set it as the current one:
+   `read-secret SSO_BASIC_PASSWORD_NEW | wrangler secret put SSO_BASIC_PASSWORD`
+   Both passwords now work.
+3. Give the new password to Ringotel (or update your proxy) and ask them to confirm the change.
+4. Watch the logs. While the caller still sends the old password, every line after the Basic check
+   carries `"basic":"previous"`. When sign-ins arrive without it, the caller has switched.
+5. Remove the old password: `wrangler secret delete SSO_BASIC_PASSWORD_PREVIOUS`.
+
+Leave the previous slot set no longer than the switch takes. While it is set, the old password still
+works.
+
 ## What ends up in the logs
 
 Each request emits one structured JSON line (Workers Logs, 7-day retention). The useful fields:
@@ -434,6 +453,7 @@ Each request emits one structured JSON line (Workers Logs, 7-day retention). The
 |---|---|
 | `outcome` | `allow` \| `deny` \| `error` |
 | `reason` | why a `deny` was refused — `bad-basic-auth`, `bad-credentials`, `domain-mismatch`, `no-domain-hint`, `unknown-org-domain`, `ambiguous-org-domain`, `domain-blocked`, `ext-blocked` |
+| `basic` | `previous` when the request authenticated with `SSO_BASIC_PASSWORD_PREVIOUS`; absent when it used the current password |
 | `attempt` | what the caller TYPED: `{ ext, domain }` — present on every row, including a refusal decided before the credentials are checked (`misconfigured`, `bad-body-fields`, `empty-credentials`, `rate-limited`), and the only identity a failed login has. On `misconfigured` it is recorded only when the request carried the Basic secret, so an unauthenticated caller cannot write to the log; the caller's `domain` claim rides beside it, shaped the same way. |
 | `ext` / `domain` | the authenticated user's real extension and NetSapiens domain, from their own self-record (successful auth only) |
 | `verdict` / `action` / `mode` | Ringotel record state, what was done about it, and what the domain's policy permits |

@@ -7,6 +7,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-23
+
+### Added
+- **Rotate the Basic password without a cut-over.** An optional `SSO_BASIC_PASSWORD_PREVIOUS` secret is
+  accepted alongside `SSO_BASIC_PASSWORD`, with the same username. Put the old password there and the new
+  one in `SSO_BASIC_PASSWORD`; both work until the caller switches. Log lines from a request that used the
+  old password carry `"basic":"previous"`, so you can see when it is safe to delete the previous slot.
+  Unset, the Worker behaves exactly as before. See SETUP.md, "Rotating the Basic password".
+
+### Dependencies
+- `@dszp/netsapiens-lib` 0.15.2 → 0.15.4, `wrangler` 4.171 → 4.176.
+- Dev tooling: TypeScript 7.1, Vitest 5.1.2, Vite 8.4, `@cloudflare/workers-types` 5.20261217.
+
 ## [0.4.0] — 2026-11-24
 
 ### Changed
@@ -293,6 +306,7 @@ Initial release.
 - `SSO_REQUIRE_EMAIL` and `SSO_SEND_ACTIVATION_EMAIL` are deployment-wide; they have no per-domain
   override.
 
+[0.5.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/dszp/ringotel-ns-sso/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.2.1...v0.3.0
