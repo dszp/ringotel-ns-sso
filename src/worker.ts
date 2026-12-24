@@ -1,4 +1,6 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { parseConfig, type Env } from './config.js';
+import { domainModes, type ModesResult } from './modes.js';
 import { authorize } from './authorize.js';
 import { logSafeAttempt } from './login.js';
 import { buildDeps } from './clients.js';
@@ -237,3 +239,18 @@ export default {
     }
   },
 };
+
+/**
+ * Internal RPC entrypoint: how this deployment treats each named domain's sign-ins.
+ *
+ * Reachable only through a Cloudflare service binding that names it (`entrypoint: "SsoModes"`), never
+ * from the internet, so it needs no Basic secret. It returns the deployment's own decision for domains
+ * the caller already knows, and no list of its own: a caller learns nothing it did not ask about.
+ * Built so an operator's dashboard can show which domains reactivate users on SSO before it ever
+ * deactivates anyone.
+ */
+export class SsoModes extends WorkerEntrypoint<Env> {
+  modes(domains: string[]): ModesResult {
+    return domainModes(this.env, Array.isArray(domains) ? domains : []);
+  }
+}

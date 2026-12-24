@@ -12,6 +12,7 @@ topology transition, and the module boundary.
 | `src/clients.ts` | Builds the real dependency set (`AuthorizeDeps`) from `Config` — NS OAuth client, the NS self-record reader, the Ringotel read/write clients. |
 | `src/orgBranch.ts` | Resolves a NetSapiens domain to a Ringotel `{orgid, branchid, rtDomain}` via the mapping engine, then confirms it authoritatively against branch `address`. `rtDomain` (`branch.domain ?? org.domain`) is the Ringotel org domain returned in the success response. |
 | `src/decide.ts` | Pure function: `(verdict, mode, eligible) → {action, reason}`. The verdict × mode table below, as code. |
+| `src/modes.ts` | Pure function: the mode and reactivation verdict `authorize` would apply to each named domain. Served to other Workers by the `SsoModes` RPC entrypoint in `src/worker.ts`. |
 | `src/authorize.ts` | The pipeline itself — orchestrates auth, resolution, classification, decision, and (for heal/provision) the write sequence. |
 
 Everything under `src/` is Worker-specific composition and policy. The primitives it calls —
@@ -256,6 +257,16 @@ password was presented. The write runs in the background (`ctx.waitUntil()`) and
 so the ledger is never part of the authentication decision. Writes can arrive out of order, so the upsert
 lets only the newest timestamp set the `last_*` columns and `rt_domain`. It holds one row per user, not an event history: the table
 grows with the number of users, not the number of sign-ins. See SETUP.md, "Optional: sign-in ledger".
+
+## Domain-mode lookup
+
+`SsoModes` (exported from `src/worker.ts`) is a `WorkerEntrypoint` that answers `modes(domains)` with
+`src/modes.ts`. It reuses `modeFor` and `healPermitted` from `src/decide.ts` and the same block list
+`authorize` checks first, so it reports what a sign-in would do rather than a second reading of the
+configuration. `reactivates` is `decide`'s `mayHeal` condition: a write mode and heal permitted. A
+provision-mode domain with heal blocked therefore reports `reactivates: false`. Only a service binding
+that names the entrypoint can call it, so it carries no Basic gate, and it answers only for the domains it
+is given, capped at 1,000 a call.
 
 ## The boundary: the Worker sequences primitives, it doesn't reinvent them
 

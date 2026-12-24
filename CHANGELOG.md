@@ -7,6 +7,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-23
+
+### Added
+- **Internal domain-mode lookup for other Workers.** The Worker now exports a `SsoModes` RPC
+  entrypoint. Another Worker in the same account binds to it with a service binding
+  (`"entrypoint": "SsoModes"`) and calls `modes(domains)` to learn, for each domain it names, the mode
+  this deployment uses (`blocked`, `provision`, `heal` or `validate`) and whether an SSO sign-in
+  reactivates a deactivated Ringotel user (`reactivates`). It answers from the same lists `authorize`
+  uses, so the two cannot disagree. It is not reachable from the internet, returns nothing for domains
+  the caller did not name, and reports `{ ok: false, reason: "config" }` when the configuration does not
+  parse. Nothing changes unless you add a binding. See SETUP.md, "Optional: domain-mode lookup".
+
 ## [0.6.0] — 2026-12-23
 
 ### Added
@@ -315,7 +327,8 @@ Initial release.
 - `SSO_REQUIRE_EMAIL` and `SSO_SEND_ACTIVATION_EMAIL` are deployment-wide; they have no per-domain
   override.
 
-[Unreleased]: https://github.com/dszp/ringotel-ns-sso/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/dszp/ringotel-ns-sso/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.3.1...v0.4.0

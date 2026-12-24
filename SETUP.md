@@ -36,6 +36,7 @@ All values below are **fictional placeholders** — `example.com`, `demo.12345.s
 - [Deploying](#deploying)
   - [Built-in per-account rate limit](#built-in-per-account-rate-limit)
   - [Optional: sign-in ledger](#optional-sign-in-ledger)
+  - [Optional: domain-mode lookup](#optional-domain-mode-lookup)
 - [Topology: direct, or behind a pass-through proxy](#topology-direct-or-behind-a-pass-through-proxy)
 - [Health check](#health-check)
 ## Before you start: Ringotel-side prerequisites
@@ -454,6 +455,39 @@ keeps `previous` until that user signs in again.
 
 **Turning it off.** Remove the `d1_databases` entry for `SSO_LEDGER` and deploy. The database and its rows
 remain in your account until you delete them.
+
+### Optional: domain-mode lookup
+
+Another Worker in your account can ask this one how it treats a domain's sign-ins, for example a dashboard
+that shows which domains reactivate users before anyone deactivates them. The Worker exports an RPC
+entrypoint, `SsoModes`, for this. Nothing changes until another Worker binds to it.
+
+In the calling Worker's Wrangler config, add a service binding:
+
+```jsonc
+"services": [
+  { "binding": "SSO_MODES", "service": "<this Worker's name>", "entrypoint": "SsoModes" }
+]
+```
+
+Then call it with the domains you want to know about:
+
+```ts
+const result = await env.SSO_MODES.modes(['demo.12345.service']);
+// { ok: true, modes: { 'demo.12345.service': { mode: 'heal', reactivates: true } } }
+```
+
+| Field | Meaning |
+|---|---|
+| `mode` | `blocked` (on `SSO_BLOCK_DOMAINS`), `provision`, `heal` or `validate`, chosen the way a sign-in chooses it |
+| `reactivates` | whether an SSO sign-in turns a deactivated Ringotel user back on |
+
+A `provision` domain whose heal is blocked reports `reactivates: false`. The result holds only the
+domains you named, up to 1,000 a call. If this Worker's configuration does not parse, the call returns
+`{ ok: false, reason: "config" }`.
+
+The entrypoint has no Basic password because the internet cannot reach it: only a Worker with the binding
+can call it.
 
 ## Topology: direct, or behind a pass-through proxy
 
