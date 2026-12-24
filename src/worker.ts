@@ -202,8 +202,11 @@ export default {
       // throw from `waitUntil` included, may reach the outer catch and refuse a login that succeeded.
       if (result.signin && env.SSO_LEDGER) {
         const db = env.SSO_LEDGER, signin = result.signin, now = Date.now();
-        const failed = (e: unknown): void =>
-          log({ ledger: 'error', reason: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
+        const failed = (e: unknown): void => {
+          let reason = 'unprintable';
+          try { reason = String(e instanceof Error ? e.message : e).slice(0, 200); } catch { /* keep the fallback */ }
+          log({ ledger: 'error', reason });
+        };
         try {
           ctx.waitUntil(Promise.resolve().then(() => recordSignin(db, signin, basicSlot, now)).catch(failed));
         } catch (e) {
