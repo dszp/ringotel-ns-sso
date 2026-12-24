@@ -8,6 +8,8 @@
   "keep_vars": true,
   "observability": { "enabled": true },
   "ratelimits": [{ "name": "SSO_RATE_LIMITER", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } }],
+  // Optional sign-in ledger (SETUP.md, "Optional: sign-in ledger"). Uncomment in your private config.
+  // "d1_databases": [{ "binding": "SSO_LEDGER", "database_name": "sso-ledger", "database_id": "<your-database-id>", "migrations_dir": "migrations" }],
   "vars": {
     "NS_SERVER": "",            // NetSapiens API host, e.g. api.example.com (v2 + device writes)
     "NS_OAUTH_SERVER": "",      // optional; OAuth host if different from NS_SERVER (blank ⇒ use NS_SERVER)

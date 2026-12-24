@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-23
+
+### Added
+- **Optional sign-in ledger.** Add a D1 binding named `SSO_LEDGER` and the Worker keeps one row per user:
+  NetSapiens domain, extension, Ringotel domain, first and last sign-in, sign-in count, latest action, and
+  which Basic password was used. It records only successful sign-ins, writes after the response, and a
+  database error never affects a login. Apply the migration in `migrations/` before you deploy the
+  binding. Unset, the Worker behaves as before. See SETUP.md, "Optional: sign-in ledger".
+
 ## [0.5.0] — 2026-12-23
 
 ### Added
@@ -306,6 +315,8 @@ Initial release.
 - `SSO_REQUIRE_EMAIL` and `SSO_SEND_ACTIVATION_EMAIL` are deployment-wide; they have no per-domain
   override.
 
+[Unreleased]: https://github.com/dszp/ringotel-ns-sso/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/dszp/ringotel-ns-sso/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/dszp/ringotel-ns-sso/compare/v0.3.0...v0.3.1

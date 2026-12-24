@@ -247,6 +247,15 @@ credential *after* the faster one — leaving a wrong password that the existenc
 Similarly, two simultaneous provisions can create duplicate records; that one self-corrects, since the
 next login classifies the extension as `ambiguous` and heals it.
 
+## Sign-in ledger
+
+With the optional `SSO_LEDGER` D1 binding, the Worker records each `200` in `sso_signin`, one row per
+NetSapiens domain and extension (`src/ledger.ts`). `authorize` returns who signed in as a structured
+`signin` value rather than the Worker parsing it out of the log line, and the Worker adds which Basic
+password was presented. The write runs in `ctx.waitUntil()` and a failure is only logged, so the ledger
+is never part of the authentication decision. It holds one row per user, not an event history: the table
+grows with the number of users, not the number of sign-ins. See SETUP.md, "Optional: sign-in ledger".
+
 ## The boundary: the Worker sequences primitives, it doesn't reinvent them
 
 Every piece of provisioning *logic* — what makes a Ringotel record canonical, how to resolve an NS domain

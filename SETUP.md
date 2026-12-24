@@ -35,6 +35,7 @@ All values below are **fictional placeholders** — `example.com`, `demo.12345.s
 - [Vars (`wrangler.jsonc`)](#vars-wranglerjsonc)
 - [Deploying](#deploying)
   - [Built-in per-account rate limit](#built-in-per-account-rate-limit)
+  - [Optional: sign-in ledger](#optional-sign-in-ledger)
 - [Topology: direct, or behind a pass-through proxy](#topology-direct-or-behind-a-pass-through-proxy)
 - [Health check](#health-check)
 ## Before you start: Ringotel-side prerequisites
@@ -384,6 +385,73 @@ exactly as before. Rate limiting is an abuse control layered on top of auth, not
 itself, so a missing or misbehaving binding (the `.limit()` call throwing) is logged and treated as
 "allow," never as a reason to block or 500 a legitimate request.
 
+### Optional: sign-in ledger
+
+The sign-in ledger shows who signs in with SSO and when, for longer than the logs last. It is a
+[D1](https://developers.cloudflare.com/d1/) table, `sso_signin`, with one row per user. It is off unless
+you add the `SSO_LEDGER` binding.
+
+The Worker updates a user's row after each successful sign-in:
+
+| Column | Value |
+|---|---|
+| `ns_domain` / `ext` | the user's NetSapiens domain and extension |
+| `rt_domain` | the Ringotel organization domain (the NetSapiens domain if Ringotel has none) |
+| `first_seen` / `last_seen` | first and latest recorded sign-in, in milliseconds since the Unix epoch |
+| `count` | number of recorded sign-ins |
+| `last_action` | latest action: `allow`, `heal` or `provision` |
+| `last_basic` | which Basic password the latest sign-in used: `current` or `previous` |
+
+The ledger never records passwords, names, email addresses, IP addresses, or refused sign-ins. Rows stay
+until you delete them.
+
+The Worker writes the row after it sends the response. If the write fails, the sign-in still succeeds and
+the Worker logs `"ledger":"error"` with a `reason`.
+
+**Turning it on.**
+
+1. Create the database:
+
+   ```bash
+   pnpm exec wrangler d1 create sso-ledger
+   ```
+
+2. Add the binding to your `wrangler.local.jsonc`, with the `database_id` that step 1 printed:
+
+   ```jsonc
+   "d1_databases": [
+     { "binding": "SSO_LEDGER", "database_name": "sso-ledger", "database_id": "<your-database-id>", "migrations_dir": "migrations" }
+   ]
+   ```
+
+3. Create the table:
+
+   ```bash
+   pnpm exec wrangler d1 migrations apply sso-ledger --remote -c wrangler.local.jsonc
+   ```
+
+4. Deploy:
+
+   ```bash
+   pnpm run deploy:prod
+   ```
+
+**Reading it.** To list users, latest sign-in first:
+
+```bash
+pnpm exec wrangler d1 execute sso-ledger --remote -c wrangler.local.jsonc \
+  --command "SELECT ns_domain, ext, last_seen FROM sso_signin ORDER BY last_seen DESC"
+```
+
+To show a time as a UTC date, select `datetime(last_seen/1000, 'unixepoch')`.
+
+While you [rotate the Basic password](#rotating-the-basic-password), check `last_basic` on the rows with
+the latest `last_seen`. When new sign-ins show `current`, the caller has moved to the new password. A row
+keeps `previous` until that user signs in again.
+
+**Turning it off.** Remove the `d1_databases` entry for `SSO_LEDGER` and deploy. The database and its rows
+remain in your account until you delete them.
+
 ## Topology: direct, or behind a pass-through proxy
 
 The Worker implements only the fixed Ringotel wire contract (`POST` to a configured path, Basic auth,
@@ -460,6 +528,7 @@ Each request emits one structured JSON line (Workers Logs, 7-day retention). The
 | `domainCheck` | how the caller's `domain` claim was settled |
 | `loginForm` / `loginUsed` | which username spelling was used |
 | `sipRotated` / `sipRotateError` | whether a first-time provision replaced the SIP password of a device that already existed, or why it could not |
+| `ledger` | `error`, on a separate line with a `reason`, when the [sign-in ledger](#optional-sign-in-ledger) could not record a successful sign-in |
 
 **`attempt` is shape-checked before it is recorded.** The username field is where people occasionally
 type their *password* by mistake, and a password written into a searchable log store is a worse outcome
