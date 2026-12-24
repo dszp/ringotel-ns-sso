@@ -252,8 +252,9 @@ next login classifies the extension as `ambiguous` and heals it.
 With the optional `SSO_LEDGER` D1 binding, the Worker records each `200` in `sso_signin`, one row per
 NetSapiens domain and extension (`src/ledger.ts`). `authorize` returns who signed in as a structured
 `signin` value rather than the Worker parsing it out of the log line, and the Worker adds which Basic
-password was presented. The write runs in `ctx.waitUntil()` and a failure is only logged, so the ledger
-is never part of the authentication decision. It holds one row per user, not an event history: the table
+password was presented. The write runs in the background (`ctx.waitUntil()`) and a failure is only logged,
+so the ledger is never part of the authentication decision. Writes can arrive out of order, so the upsert
+lets only the newest timestamp set the `last_*` columns and `rt_domain`. It holds one row per user, not an event history: the table
 grows with the number of users, not the number of sign-ins. See SETUP.md, "Optional: sign-in ledger".
 
 ## The boundary: the Worker sequences primitives, it doesn't reinvent them
