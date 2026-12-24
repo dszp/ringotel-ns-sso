@@ -413,8 +413,11 @@ the Worker logs `"ledger":"error"` with a `reason`.
 1. Create the database:
 
    ```bash
-   pnpm exec wrangler d1 create sso-ledger
+   pnpm exec wrangler d1 create sso-ledger -c wrangler.local.jsonc
    ```
+
+   If Wrangler offers to add the binding to your config, decline. Step 2 adds it with the name the Worker
+   expects.
 
 2. Add the binding to your `wrangler.local.jsonc`, with the `database_id` that step 1 printed:
 
@@ -507,7 +510,8 @@ can change the password without breaking sign-ins while the caller updates its s
    Both passwords now work.
 3. Give the new password to Ringotel (or update your proxy) and ask them to confirm the change.
 4. Watch the logs. While the caller still sends the old password, every line after the Basic check
-   carries `"basic":"previous"`. When sign-ins arrive without it, the caller has switched.
+   carries `"basic":"previous"`. When sign-ins arrive without it, the caller has switched. If you use the
+   [sign-in ledger](#optional-sign-in-ledger), its `last_basic` column shows this too.
 5. Remove the old password: `wrangler secret delete SSO_BASIC_PASSWORD_PREVIOUS`.
 
 Leave the previous slot set no longer than the switch takes. While it is set, the old password still
@@ -528,7 +532,7 @@ Each request emits one structured JSON line (Workers Logs, 7-day retention). The
 | `domainCheck` | how the caller's `domain` claim was settled |
 | `loginForm` / `loginUsed` | which username spelling was used |
 | `sipRotated` / `sipRotateError` | whether a first-time provision replaced the SIP password of a device that already existed, or why it could not |
-| `ledger` | `error`, on a separate line with a `reason`, when the [sign-in ledger](#optional-sign-in-ledger) could not record a successful sign-in |
+| `ledger` | `error`, on a separate line with a `reason`, when the [sign-in ledger](#optional-sign-in-ledger) could not record a successful sign-in. A `no such table` reason means you have not applied the migration. |
 
 **`attempt` is shape-checked before it is recorded.** The username field is where people occasionally
 type their *password* by mistake, and a password written into a searchable log store is a worse outcome
