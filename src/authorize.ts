@@ -49,7 +49,10 @@ export interface AuthorizeDeps {
   getWrite: () => Promise<{ rt: Pick<RingotelWriteClient, 'createUser' | 'updateUser' | 'deleteUser'>; ns: WriteNs }>;
 }
 
-/** Who was signed in, and how: the structured form of what `log` records for a 200. */
+/**
+ * Who was signed in, and how: the structured form of what `log` records for a 200.
+ * `rtDomain` falls back to the NetSapiens domain when the org/branch carries no Ringotel domain.
+ */
 export interface SigninRecord {
   nsDomain: string;
   ext: string;

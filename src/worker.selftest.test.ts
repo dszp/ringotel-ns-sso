@@ -214,9 +214,11 @@ describe('worker', () => {
   it('accepts an ExecutionContext and schedules nothing on a denial', async () => {
     const scheduled: Promise<unknown>[] = [];
     const denyCtx = { waitUntil: (p: Promise<unknown>) => scheduled.push(p), passThroughOnException: () => {} };
-    const res = await worker.fetch(authorizeReq(basic), { ...ENV, SSO_REPAIR_DOMAINS: '*' }, denyCtx as never);
+    const prepare = vi.fn();
+    const res = await worker.fetch(authorizeReq(basic), { ...ENV, SSO_REPAIR_DOMAINS: '*', SSO_LEDGER: { prepare } }, denyCtx as never);
     expect(res.status).toBe(403);
     expect(scheduled).toHaveLength(0);
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   describe('ctx.waitUntil wiring (full network stack stubbed)', () => {
@@ -276,6 +278,62 @@ describe('worker', () => {
       } finally {
         globalThis.fetch = originalFetch;
       }
+    });
+
+    // Repair stays off here, so the only promise that can be scheduled is the ledger write.
+    const allow = async (env: Env, auth = basic) => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = stubFetch() as unknown as typeof fetch;
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const scheduled: Promise<unknown>[] = [];
+        const spyCtx = { waitUntil: (p: Promise<unknown>) => scheduled.push(p), passThroughOnException: () => {} };
+        const res = await worker.fetch(authorizeReq(auth), env, spyCtx as never);
+        await Promise.all(scheduled);
+        return { status: res.status, scheduled, lines: log.mock.calls.map((c) => String(c[0])) };
+      } finally {
+        log.mockRestore();
+        globalThis.fetch = originalFetch;
+      }
+    };
+
+    const fakeLedger = () => {
+      const runs: unknown[][] = [];
+      const db = {
+        prepare: (_sql: string) => ({ bind: (...binds: unknown[]) => ({ run: async () => { runs.push(binds); return {}; } }) }),
+      } as unknown as NonNullable<Env['SSO_LEDGER']>;
+      return { db, runs };
+    };
+
+    it('with SSO_LEDGER, an allow schedules one ledger write and returns 200', async () => {
+      const { db, runs } = fakeLedger();
+      const r = await allow({ ...ENV, SSO_LEDGER: db });
+      expect(r.status).toBe(200);
+      expect(r.scheduled).toHaveLength(1);
+      expect(runs).toEqual([['demo.12345.service', '100', 'demo', expect.any(Number), expect.any(Number), 'allow', 'current']]);
+    });
+
+    it('an allow authenticated with SSO_BASIC_PASSWORD_PREVIOUS records basic "previous"', async () => {
+      const { db, runs } = fakeLedger();
+      const r = await allow({ ...ENV, SSO_BASIC_PASSWORD_PREVIOUS: 'old', SSO_LEDGER: db }, 'Basic ' + btoa('ringotel:old'));
+      expect(r.status).toBe(200);
+      expect(runs[0]?.at(-1)).toBe('previous');
+    });
+
+    it('without SSO_LEDGER, an allow schedules nothing', async () => {
+      const r = await allow(ENV);
+      expect(r.status).toBe(200);
+      expect(r.scheduled).toHaveLength(0);
+    });
+
+    it('a throwing SSO_LEDGER still returns 200 and logs {ledger:"error"}', async () => {
+      const prepare = () => { throw new Error('d'.repeat(500)); };
+      const r = await allow({ ...ENV, SSO_LEDGER: { prepare } });
+      expect(r.status).toBe(200);
+      expect(r.scheduled).toHaveLength(1);
+      const line = r.lines.find((l) => l.includes('"ledger":"error"'));
+      expect(line).toBeDefined();
+      expect(JSON.parse(line!).reason).toHaveLength(200);
     });
   });
 });

@@ -1,6 +1,7 @@
 import type { EligibilityConfig, SoftCategory } from '@dszp/netsapiens-lib';
 import type { MappingConfig } from '@dszp/ringotel-lib';
 import type { LoginForm } from './login.js';
+import type { D1Like } from './ledger.js';
 
 export class ConfigError extends Error {}
 
@@ -175,6 +176,11 @@ export interface Env {
    * by design, a non-enforcing binding is completely silent — no error, no warning, no limiting.
    */
   SSO_RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
+  /**
+   * Optional D1 binding for observability: records each successful sign-in (one row per user) after the
+   * response. Unset ⇒ off. `parseConfig` ignores it, and a database error never affects a login.
+   */
+  SSO_LEDGER?: D1Like;
   /**
    * TEMPORARY diagnostic switch. When truthy, the Worker logs the SHAPE of each incoming request — the
    * body's key names, the type of `domain`, and the request's header names — so an integrator can see

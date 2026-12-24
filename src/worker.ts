@@ -3,6 +3,7 @@ import { authorize } from './authorize.js';
 import { logSafeAttempt } from './login.js';
 import { buildDeps } from './clients.js';
 import { runDeviceRepair } from './repair.js';
+import { recordSignin } from './ledger.js';
 import type { CacheLike } from './orgCache.js';
 
 /** Constant-time-ish string compare (avoids trivial early-exit timing on the Basic secret). Intentionally
@@ -197,6 +198,14 @@ export default {
       const result = await authorize({ username: input.username, password: input.password, domain }, deps);
       log(result.log);
       if (result.status !== 200) return new Response('forbidden', { status: 403 });
+      // Optional ledger, also after the response: a failure is logged and never reaches the login.
+      if (result.signin && env.SSO_LEDGER) {
+        ctx.waitUntil(
+          recordSignin(env.SSO_LEDGER, result.signin, basicSlot, Date.now()).catch((e) =>
+            log({ ledger: 'error', reason: String((e as Error).message).slice(0, 200) }),
+          ),
+        );
+      }
       // Housekeeping AFTER the response: adds no latency to the login and cannot change its outcome.
       // `runDeviceRepair` never throws, but the waitUntil is still guarded — an unhandled rejection here
       // would be invisible, and this must never be able to disturb a login that already succeeded.

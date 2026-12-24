@@ -505,6 +505,7 @@ describe('signin record', () => {
     const denied = await authorize(input, deps());
     expect(denied.status, 'decision deny').toBe(403);
     expect(denied.signin, 'decision deny').toBeUndefined();
+    expect(denied.log.reason, 'decision deny').toBe('no user; provisioning not enabled for this domain');
   });
 });
 
