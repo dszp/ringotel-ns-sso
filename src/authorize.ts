@@ -49,6 +49,14 @@ export interface AuthorizeDeps {
   getWrite: () => Promise<{ rt: Pick<RingotelWriteClient, 'createUser' | 'updateUser' | 'deleteUser'>; ns: WriteNs }>;
 }
 
+/** Who was signed in, and how: the structured form of what `log` records for a 200. */
+export interface SigninRecord {
+  nsDomain: string;
+  ext: string;
+  rtDomain: string;
+  action: 'allow' | 'heal' | 'provision';
+}
+
 export interface AuthorizeResult {
   status: 200 | 403;
   /** `domain` here is the RINGOTEL org domain (what Ringotel's SSO `response_map` consumes to bind the
@@ -60,6 +68,8 @@ export interface AuthorizeResult {
    * device and pushed the password during the request.
    */
   repair?: RepairTask;
+  /** Set on every 200, never on a 403. */
+  signin?: SigninRecord;
   log: Record<string, unknown>;
 }
 
@@ -474,16 +484,20 @@ export async function authorize(input: AuthorizeInput, deps: AuthorizeDeps): Pro
   if (!ob.rtDomain) log.rtDomainFallback = true;
   log.rtDomain = rtDomain;
 
+  if (decision.action === 'deny') return { status: 403, log: { ...log, outcome: 'deny', reason: decision.reason } };
+  // Taken here, past the deny, so its type excludes 'deny' inside `success` below.
+  const action = decision.action;
+
   // `allow` returns the canonical record's real authname (resolveCanonicalUser's active verdict only checks
   // status===1, not SIP identity, so a legacy/renamed active record could otherwise get a 200 with a wrong
   // authname); heal/provision return ext+suffix, which is what they just wrote.
   const success = (authname: string): AuthorizeResult => ({
     status: 200,
     body: { extension: ext, authname, domain: rtDomain },
+    signin: { nsDomain: domain, ext, rtDomain, action },
     log: { ...log, outcome: 'allow' },
   });
 
-  if (decision.action === 'deny') return { status: 403, log: { ...log, outcome: 'deny', reason: decision.reason } };
   if (decision.action === 'allow') {
     const authname = String(res.user?.authname ?? ext + config.suffix);
     const out = success(authname);

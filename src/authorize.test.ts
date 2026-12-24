@@ -469,6 +469,45 @@ describe('authorize', () => {
   });
 });
 
+describe('signin record', () => {
+  const expected = { nsDomain: 'demo.12345.service', ext: '100', rtDomain: 'demo' };
+  const writes = () => async () => ({
+    rt: { createUser: vi.fn(async () => ({ id: 'NEW' })), updateUser: vi.fn(async () => ({ id: 'A' })), deleteUser: vi.fn() },
+    ns: {
+      getDevices: async () => [],
+      getDevice: async () => ({}),
+      createDevice: async () => ({ 'device-sip-registration-password': 'sippw' }),
+    },
+  });
+
+  it('an allow carries signin {nsDomain, ext, rtDomain, action:"allow"}', async () => {
+    const r = await authorize(input, deps({ read: activeReader } as any));
+    expect(r.signin).toEqual({ ...expected, action: 'allow' });
+  });
+
+  it('heal and provision successes carry signin with their action', async () => {
+    const healed = await authorize(input, deps({ read: inactiveReader, getWrite: writes() } as any,
+      env({ SSO_HEAL_DOMAINS: 'demo.12345.service' })));
+    expect(healed.signin, 'heal').toEqual({ ...expected, action: 'heal' });
+
+    const read = { ...orgBranchReader, getUsers: async () => [] };
+    const provisioned = await authorize(input, deps({ read, getWrite: writes() } as any,
+      env({ SSO_PROVISION_DOMAINS: 'demo.12345.service' })));
+    expect(provisioned.signin, 'provision').toEqual({ ...expected, action: 'provision' });
+  });
+
+  it('every 403 has no signin', async () => {
+    const bad = await authorize(input, deps({ auth: { authenticate: async () => ({ ok: false }) } } as any));
+    expect(bad.status, 'bad credentials').toBe(403);
+    expect(bad.signin, 'bad credentials').toBeUndefined();
+
+    // No record at the extension on a validate-only domain: refused by decide().
+    const denied = await authorize(input, deps());
+    expect(denied.status, 'decision deny').toBe(403);
+    expect(denied.signin, 'decision deny').toBeUndefined();
+  });
+});
+
 describe('activation email preference', () => {
   const STUB = { getDevices: async () => [], getDevice: async () => ({}), createDevice: async () => ({ 'device-sip-registration-password': 'sippw' }) } as any;
   // The credentials email fires when a write carries BOTH status:1 and an email field, which every
