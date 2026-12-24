@@ -198,13 +198,17 @@ export default {
       const result = await authorize({ username: input.username, password: input.password, domain }, deps);
       log(result.log);
       if (result.status !== 200) return new Response('forbidden', { status: 403 });
-      // Optional ledger, also after the response: a failure is logged and never reaches the login.
+      // Optional ledger, in the background. Scheduling it is self-contained: nothing here, a synchronous
+      // throw from `waitUntil` included, may reach the outer catch and refuse a login that succeeded.
       if (result.signin && env.SSO_LEDGER) {
-        ctx.waitUntil(
-          recordSignin(env.SSO_LEDGER, result.signin, basicSlot, Date.now()).catch((e) =>
-            log({ ledger: 'error', reason: String((e as Error).message).slice(0, 200) }),
-          ),
-        );
+        const db = env.SSO_LEDGER, signin = result.signin, now = Date.now();
+        const failed = (e: unknown): void =>
+          log({ ledger: 'error', reason: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
+        try {
+          ctx.waitUntil(Promise.resolve().then(() => recordSignin(db, signin, basicSlot, now)).catch(failed));
+        } catch (e) {
+          failed(e);
+        }
       }
       // Housekeeping AFTER the response: adds no latency to the login and cannot change its outcome.
       // `runDeviceRepair` never throws, but the waitUntil is still guarded — an unhandled rejection here

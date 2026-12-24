@@ -405,8 +405,8 @@ The Worker updates a user's row after each successful sign-in:
 The ledger never records passwords, names, email addresses, IP addresses, or refused sign-ins. Rows stay
 until you delete them.
 
-The Worker writes the row after it sends the response. If the write fails, the sign-in still succeeds and
-the Worker logs `"ledger":"error"` with a `reason`.
+The Worker writes the row in the background, and the write never delays or changes the response. If the
+write fails, the sign-in still succeeds and the Worker logs `"ledger":"error"` with a `reason`.
 
 **Turning it on.**
 

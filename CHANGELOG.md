@@ -12,7 +12,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **Optional sign-in ledger.** Add a D1 binding named `SSO_LEDGER` and the Worker keeps one row per user:
   NetSapiens domain, extension, Ringotel domain, first and last sign-in, sign-in count, latest action, and
-  which Basic password was used. It records only successful sign-ins, writes after the response, and a
+  which Basic password was used. It records only successful sign-ins, writes in the background, and a
   database error never affects a login. Apply the migration in `migrations/` before you deploy the
   binding. Unset, the Worker behaves as before. See SETUP.md, "Optional: sign-in ledger".
 

@@ -281,13 +281,14 @@ describe('worker', () => {
     });
 
     // Repair stays off here, so the only promise that can be scheduled is the ledger write.
-    const allow = async (env: Env, auth = basic) => {
+    // `waitUntil` overrides the default, which collects the promises and drains them before returning.
+    const allow = async (env: Env, auth = basic, waitUntil?: (p: Promise<unknown>) => void) => {
       const originalFetch = globalThis.fetch;
       globalThis.fetch = stubFetch() as unknown as typeof fetch;
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       try {
         const scheduled: Promise<unknown>[] = [];
-        const spyCtx = { waitUntil: (p: Promise<unknown>) => scheduled.push(p), passThroughOnException: () => {} };
+        const spyCtx = { waitUntil: waitUntil ?? ((p: Promise<unknown>) => scheduled.push(p)), passThroughOnException: () => {} };
         const res = await worker.fetch(authorizeReq(auth), env, spyCtx as never);
         await Promise.all(scheduled);
         return { status: res.status, scheduled, lines: log.mock.calls.map((c) => String(c[0])) };
@@ -335,6 +336,31 @@ describe('worker', () => {
       expect(line).toBeDefined();
       expect(JSON.parse(line!).reason).toHaveLength(200);
     });
+
+    it('a ledger write rejecting with undefined is logged, not thrown', async () => {
+      const prepare = () => ({ bind: () => ({ run: () => Promise.reject(undefined) }) });
+      const r = await allow({ ...ENV, SSO_LEDGER: { prepare } as unknown as NonNullable<Env['SSO_LEDGER']> });
+      expect(r.status).toBe(200);
+      expect(r.lines).toContain(JSON.stringify({ ledger: 'error', reason: 'undefined' }));
+    });
+
+    it('a waitUntil that throws still returns 200 and logs {ledger:"error"}', async () => {
+      const { db } = fakeLedger();
+      const r = await allow({ ...ENV, SSO_LEDGER: db }, basic, () => { throw new Error('context closed'); });
+      expect(r.status).toBe(200);
+      expect(r.lines).toContain(JSON.stringify({ ledger: 'error', reason: 'context closed' }));
+    });
+
+    it('a ledger write that never resolves does not hold up the response', async () => {
+      const run = vi.fn(() => new Promise<never>(() => {}));
+      const db = { prepare: () => ({ bind: () => ({ run }) }) } as unknown as NonNullable<Env['SSO_LEDGER']>;
+      // Collected but never awaited; the test's own timeout is the bound on "promptly".
+      const scheduled: Promise<unknown>[] = [];
+      const r = await allow({ ...ENV, SSO_LEDGER: db }, basic, (p) => { scheduled.push(p); });
+      expect(r.status).toBe(200);
+      expect(scheduled).toHaveLength(1);
+      expect(run).toHaveBeenCalledOnce();
+    }, 1000);
   });
 });
 
